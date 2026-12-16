@@ -22,12 +22,10 @@ tag=${TAG:-mod-siprec-load}
 # CBFS is the legacy name for FS_INSTALLER.
 fsinst=${FS_INSTALLER:-${CBFS:-}}
 if [ -z "$fsinst" ]; then
-    for candidate in "$repo/../voiceml/freeswitch" "$repo/../callBroadcast/freeswitch"; do
-        if [ -f "$candidate/install-freeswitch-debian-trixie.sh" ]; then
-            fsinst=$candidate
-            break
-        fi
-    done
+    candidate=$repo/../voiceml/freeswitch
+    if [ -f "$candidate/install-freeswitch-debian-trixie.sh" ]; then
+        fsinst=$candidate
+    fi
 fi
 
 if [ -z "$fsinst" ] || [ ! -f "$fsinst/install-freeswitch-debian-trixie.sh" ]; then
