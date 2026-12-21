@@ -240,10 +240,11 @@ static const char *siprec_start_app(switch_core_session_t *session, const char *
 	char *mydata = NULL;
 	const char *recording_server_name = NULL;
 	const char *srs_uri = NULL;
+	siprec_track_t track = SIPREC_TRACK_BOTH;
 
 	if (zstr(data)) {
 		switch_log_printf(SWITCH_CHANNEL_SESSION_LOG(session), SWITCH_LOG_ERROR,
-			"siprec: no arguments — usage: siprec <recording_server> [<srs-sip-uri>]\n");
+			"siprec: no arguments — usage: siprec <recording_server> [<srs-sip-uri> [both|inbound|outbound]]\n");
 		return "failed";
 	}
 
@@ -251,7 +252,7 @@ static const char *siprec_start_app(switch_core_session_t *session, const char *
 		return "failed";
 	}
 
-	/* Grammar: siprec <handle> [<srs-sip-uri>]
+	/* Grammar: siprec <handle> [<srs-sip-uri> [both|inbound|outbound]]
 	 *   argv[0]  recording handle — selects the siprec.conf
 	 *            <recording-server> (config path) AND is the key for
 	 *            siprec_pause/resume/stop. Required.
@@ -261,6 +262,10 @@ static const char *siprec_start_app(switch_core_session_t *session, const char *
 	 *            this URI directly — the per-call endpoint convention
 	 *            (no siprec.conf entry needed). A SIP URI carries no
 	 *            spaces, so the space-split keeps it in one token.
+	 *   argv[2]  optional side to record: "inbound" is what the leg
+	 *            receives, "outbound" what it sends, "both" (default)
+	 *            the two. Another word fails the start: recording more
+	 *            than was asked for is not a fallback.
 	 */
 	argc = switch_separate_string(mydata, ' ', argv, (sizeof(argv) / sizeof(argv[0])));
 	if (argc >= 1 && !zstr(argv[0])) {
@@ -280,8 +285,20 @@ static const char *siprec_start_app(switch_core_session_t *session, const char *
 		}
 		srs_uri = argv[1];
 	}
+	if (argc >= 3 && !zstr(argv[2]) && strcmp(argv[2], "both")) {
+		if (!strcmp(argv[2], "inbound")) {
+			track = SIPREC_TRACK_INBOUND;
+		} else if (!strcmp(argv[2], "outbound")) {
+			track = SIPREC_TRACK_OUTBOUND;
+		} else {
+			switch_log_printf(SWITCH_CHANNEL_SESSION_LOG(session), SWITCH_LOG_ERROR,
+				"siprec: unknown track '%s' (both, inbound or outbound); recording NOT started\n",
+				argv[2]);
+			return "failed";
+		}
+	}
 
-	switch (start_recording_session(session, recording_server_name, srs_uri)) {
+	switch (start_recording_session(session, recording_server_name, srs_uri, track)) {
 	case SWITCH_STATUS_SUCCESS:
 		return "success";
 	case SWITCH_STATUS_INUSE:

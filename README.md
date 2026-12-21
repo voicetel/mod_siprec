@@ -273,6 +273,16 @@ rather than originated. If you build this argument from an untrusted
 source (e.g. an upstream API), that allowlist is what stops a crafted
 URI from injecting an extra originate leg.
 
+A third argument records one side of the leg only: `inbound` is what the
+leg receives, `outbound` what it sends, `both` (the default) the two. One
+side is always one stream (`a=label:1`), attributed in the metadata to the
+participant who speaks on it. Any other word fails the start.
+
+```xml
+<action application="siprec"
+        data="myrec sip:198.51.100.5:5070 inbound"/>
+```
+
 Pause and resume:
 
 ```xml

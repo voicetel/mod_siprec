@@ -537,7 +537,8 @@ switch_status_t siprec_media_attach(recording_t *recording)
      * racing the separate READ/WRITE events — this is how
      * session_record clocks its own mixed capture. (REPLACE
      * flags are for codepaths that modify the in-flight stream
-     * — not what SIPREC needs.)
+     * — not what SIPREC needs.) With one of READ/WRITE only, the core
+     * buffers that side alone and bug_read returns it unmixed.
      */
     st = switch_core_media_bug_add(
         recording->session,
@@ -546,7 +547,9 @@ switch_status_t siprec_media_attach(recording_t *recording)
         media_bug_callback,
         mctx,
         0,    /* stop_time = 0 (never) */
-        SMBF_READ_STREAM | SMBF_WRITE_STREAM | SMBF_READ_PING
+        (recording->track == SIPREC_TRACK_OUTBOUND ? 0 : SMBF_READ_STREAM)
+            | (recording->track == SIPREC_TRACK_INBOUND ? 0 : SMBF_WRITE_STREAM)
+            | SMBF_READ_PING
             | (mctx->separate ? SMBF_STEREO : 0),
         &mctx->bug);
 

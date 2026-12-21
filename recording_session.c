@@ -486,7 +486,7 @@ static recording_server_t *copy_server_chain(switch_memory_pool_t *pool, const r
  * can run the deferred teardown, and it binds the call's hangup
  * handler), and a start that races shutdown refuses rather than bind
  * handlers into a module that is going away. */
-switch_status_t start_recording_session(switch_core_session_t *session, const char *recording_server_name, const char *srs_uri)
+switch_status_t start_recording_session(switch_core_session_t *session, const char *recording_server_name, const char *srs_uri, siprec_track_t track)
 {
 	switch_status_t st;
 
@@ -620,8 +620,11 @@ static switch_status_t start_recording_session_inner(switch_core_session_t *sess
 	}
 
 	recording->server = server;
-	recording->separate = server->separate_streams >= 0
-		? server->separate_streams : (globals.separate_streams ? 1 : 0);
+	recording->track = track;
+	if (track == SIPREC_TRACK_BOTH) {
+		recording->separate = server->separate_streams >= 0
+			? server->separate_streams : (globals.separate_streams ? 1 : 0);
+	}
 
 	/* Duplicate check and insert under ONE lock hold, so two
 	 * concurrent `siprec` calls for the same handle on the same leg
@@ -737,12 +740,18 @@ static switch_status_t start_recording_session_inner(switch_core_session_t *sess
 	 * Separate mode: label "1" is what this leg RECEIVES (the far end
 	 * speaking) and label "2" what it SENDS. The far end is the caller
 	 * (sip_from) on an inbound leg and the callee (sip_to) on an
-	 * outbound leg. */
+	 * outbound leg.
+	 *
+	 * One side only: one stream, label "1", attributed to its speaker. */
 	rx_idx = switch_channel_direction(orig_ch) == SWITCH_CALL_DIRECTION_INBOUND ? 0 : 1;
 
 	streams_arr[0].stream_id       = stream_id;
 	streams_arr[0].mode            = SIPREC_STREAM_SEND;
-	streams_arr[0].participant_idx = recording->separate ? rx_idx : 0;
+	if (track == SIPREC_TRACK_OUTBOUND) {
+		streams_arr[0].participant_idx = 1 - rx_idx;
+	} else {
+		streams_arr[0].participant_idx = (recording->separate || track == SIPREC_TRACK_INBOUND) ? rx_idx : 0;
+	}
 	streams_arr[0].label           = "1";
 	streams_arr[1].stream_id       = stream2_id;
 	streams_arr[1].mode            = SIPREC_STREAM_SEND;
