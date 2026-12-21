@@ -283,6 +283,23 @@ participant who speaks on it. Any other word fails the start.
         data="myrec sip:198.51.100.5:5070 inbound"/>
 ```
 
+Three more arguments describe the recording the way Twilio's recording
+servers expect it:
+
+```
+siprec <handle> <uri> both|inbound|outbound <host> <params> <headers>
+```
+
+- `<host>`: the streams are labelled `inbound` (what the leg receives) and
+  `outbound` (what it sends) instead of `1` and `2`, the participants are
+  `sip:inbound@<host>` and `sip:outbound@<host>`, and `both` is two streams
+  whatever `separate-streams` says.
+- `<params>`: `name=value&name=value`, percent-encoded, or `-`. They go into
+  the metadata's `<session>` as `<ExtensionParameters>`.
+- `<headers>`: `X-Name=value&+X-Other=value`, percent-encoded, for the
+  INVITE; one marked `+` goes on the BYE too. Only `X-` names and printable
+  values are taken.
+
 Pause and resume:
 
 ```xml

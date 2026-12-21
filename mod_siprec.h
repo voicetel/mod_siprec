@@ -77,6 +77,18 @@ typedef enum {
 	SIPREC_TRACK_OUTBOUND	/* what the leg sends */
 } siprec_track_t;
 
+/* What a start can ask for beyond the server; zeroed for the defaults. */
+typedef struct {
+	siprec_track_t track;
+	/* Host of the two participants, sip:inbound@<host> (whom the leg
+	 * hears) and sip:outbound@<host> (what it is sent). Set, the streams
+	 * are labelled "inbound" and "outbound" too, and both sides are always
+	 * two streams. NULL: the call's own addresses, labels "1" and "2". */
+	const char *host;
+	const char *params;	/* siprec_metadata_options_t.extension_params */
+	const char *headers;	/* see siprec_header_next */
+} siprec_start_options_t;
+
 typedef struct recording_server recording_server_t;
 
 /* Forward declarations for components defined elsewhere. The
@@ -126,6 +138,13 @@ struct recording {
 	/* Which side of the leg is recorded, fixed at start. One side is one
 	 * stream, whatever separate-streams says. */
 	siprec_track_t track;
+
+	/* a=label of the first and the second stream. */
+	const char *label1;
+	const char *label2;
+
+	/* Extra headers for the INVITE and the BYE (siprec_header_next). */
+	const char *headers;
 
 	/* SIP signalling context — populated by siprec_invite_send.
 	 * Owns the recording-leg session pointer + dialog

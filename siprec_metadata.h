@@ -42,6 +42,10 @@ typedef struct {
      * (RFC 7866 §8.5). NULL omits the element (the stream
      * becomes self-closing). */
     const char *label;
+
+    /* 1-based index of the participant who hears this stream, so its
+     * <participantstreamassoc> also carries a <recv>; 0 for none. */
+    size_t heard_by;
 } siprec_metadata_stream_t;
 
 typedef struct {
@@ -105,6 +109,12 @@ typedef struct {
      * non-conformant — there is none here. */
     const char *session_reason;
 
+    /* Optional name/value pairs for the recording server, percent-encoded
+     * as "name=value&name=value". Rendered in <session> as
+     * <ExtensionParameters xmlns="http://twilio.com/siprec">, the form
+     * Twilio's recording servers read. NULL or "" omits the element. */
+    const char *extension_params;
+
     /* Participants array. */
     const siprec_metadata_participant_t *participants;
     size_t participant_count;
@@ -150,6 +160,15 @@ char *siprec_metadata_aor(const char *raw, const char *host);
  * Caller frees with siprec_metadata_free().
  */
 char *siprec_metadata_build(const siprec_metadata_options_t *opts);
+
+/* siprec_header_next: read one "X-Name=value" from a percent-encoded,
+ * "&"-separated list and advance *cursor past it. A leading "+" on the
+ * name sets *bye: the header also goes on the BYE. Only names of "X-" and
+ * letters, digits and dashes, and values of printable ASCII, are taken, so
+ * the list cannot reach a header of the SIP dialog itself or add a line.
+ * Returns 1 for a header, 0 at the end, -1 for one that is refused. */
+int siprec_header_next(const char **cursor, char *name, size_t name_len,
+    char *value, size_t value_len, int *bye);
 
 /* Free a buffer returned by siprec_metadata_build. NULL-safe. */
 void siprec_metadata_free(char *buf);

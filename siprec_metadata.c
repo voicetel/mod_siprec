@@ -158,6 +158,53 @@ static int validate_options(const siprec_metadata_options_t *opts) {
  * Build                                                       *
  * ──────────────────────────────────────────────────────────── */
 
+/* append_decoded: one percent-encoded word of `len` bytes, decoded and
+ * escaped for XML. A malformed escape is kept as written; characters XML
+ * 1.0 cannot carry at all become '?'. */
+static void append_decoded(sb_t *sb, const char *word, size_t len) {
+    char one[2] = { 0, 0 };
+    size_t i;
+
+    for (i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)word[i];
+        if (c == '%' && i + 2 < len && hex_nibble(word[i + 1]) >= 0 && hex_nibble(word[i + 2]) >= 0) {
+            c = (unsigned char)((hex_nibble(word[i + 1]) << 4) | hex_nibble(word[i + 2]));
+            i += 2;
+        }
+        if (c < 0x20) {
+            /* In an attribute a literal tab or line end would be
+             * normalised to a space, so write the reference. */
+            if (c == '\t' || c == '\n' || c == '\r') {
+                sb_appendf(sb, "&#%d;", (int)c);
+                continue;
+            }
+            c = '?';
+        }
+        one[0] = (char)c;
+        xml_escape_into(sb, one);
+    }
+}
+
+static void append_extension_params(sb_t *sb, const char *params) {
+    if (!params || !*params) return;
+
+    sb_appendf(sb, "    <ExtensionParameters xmlns=\"http://twilio.com/siprec\">\r\n");
+    while (*params) {
+        size_t len = strcspn(params, "&");
+        size_t name = strcspn(params, "=&");
+        if (name > 0) {
+            sb_appendf(sb, "      <Parameter name=\"");
+            append_decoded(sb, params, name);
+            sb_appendf(sb, "\" value=\"");
+            if (name < len) append_decoded(sb, params + name + 1, len - name - 1);
+            sb_appendf(sb, "\"/>\r\n");
+        }
+        params += len;
+        if (*params) params++;
+    }
+    sb_appendf(sb, "    </ExtensionParameters>\r\n");
+}
+
 char *siprec_metadata_build(const siprec_metadata_options_t *opts) {
     sb_t sb;
     const char *dm_str;
@@ -239,7 +286,8 @@ char *siprec_metadata_build(const siprec_metadata_options_t *opts) {
     session_has_body =
         (opts->session_reason && *opts->session_reason) ||
         (opts->group_id && *opts->group_id) ||
-        (opts->associate_time_utc && *opts->associate_time_utc);
+        (opts->associate_time_utc && *opts->associate_time_utc) ||
+        (opts->extension_params && *opts->extension_params);
 
     if (!session_has_body) {
         sb_appendf(&sb, "/>\r\n");
@@ -260,6 +308,8 @@ char *siprec_metadata_build(const siprec_metadata_options_t *opts) {
             xml_escape_into(&sb, opts->associate_time_utc);
             sb_appendf(&sb, "</start-time>\r\n");
         }
+        /* xs:any namespace='##other' closes the session sequence. */
+        append_extension_params(&sb, opts->extension_params);
         sb_appendf(&sb, "  </session>\r\n");
     }
 
@@ -382,6 +432,13 @@ char *siprec_metadata_build(const siprec_metadata_options_t *opts) {
         sb_appendf(&sb, "    <%s>", tag);
         xml_escape_into(&sb, s->stream_id);
         sb_appendf(&sb, "</%s>\r\n", tag);
+        for (size_t j = 0; j < opts->stream_count; j++) {
+            if (opts->streams[j].heard_by == s->participant_idx + 1) {
+                sb_appendf(&sb, "    <recv>");
+                xml_escape_into(&sb, opts->streams[j].stream_id);
+                sb_appendf(&sb, "</recv>\r\n");
+            }
+        }
 
         sb_appendf(&sb, "  </participantstreamassoc>\r\n");
     }
@@ -389,6 +446,40 @@ char *siprec_metadata_build(const siprec_metadata_options_t *opts) {
     sb_appendf(&sb, "</recording>\r\n");
 
     return sb_take(&sb);
+}
+
+int siprec_header_next(const char **cursor, char *name, size_t name_len,
+    char *value, size_t value_len, int *bye) {
+    const char *p;
+    size_t len, n = 0, v = 0, i;
+
+    if (!cursor || !*cursor || !**cursor) return 0;
+    p = *cursor;
+    len = strcspn(p, "&");
+    *cursor = p + len + (p[len] ? 1 : 0);
+
+    *bye = (len > 0 && p[0] == '+');
+    i = *bye ? 1 : 0;
+    for (; i < len && p[i] != '='; i++) {
+        char c = p[i];
+        int ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+        if (!ok || n + 1 >= name_len) return -1;
+        name[n++] = c;
+    }
+    name[n] = '\0';
+    if (n < 3 || strncasecmp(name, "X-", 2)) return -1;
+
+    for (i++; i < len; i++) {
+        unsigned char c = (unsigned char)p[i];
+        if (c == '%' && i + 2 < len && hex_nibble(p[i + 1]) >= 0 && hex_nibble(p[i + 2]) >= 0) {
+            c = (unsigned char)((hex_nibble(p[i + 1]) << 4) | hex_nibble(p[i + 2]));
+            i += 2;
+        }
+        if (c < 0x20 || c > 0x7E || v + 1 >= value_len) return -1;
+        value[v++] = (char)c;
+    }
+    value[v] = '\0';
+    return 1;
 }
 
 void siprec_metadata_free(char *buf) {

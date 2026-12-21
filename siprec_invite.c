@@ -45,6 +45,7 @@
  * "set local SDP before originate" hook that mod_sofia lacks.
  */
 #include "siprec_invite.h"
+#include "siprec_metadata.h"
 #include "siprec_sdp.h"
 #include "recording_session.h"
 
@@ -122,11 +123,34 @@ static switch_status_t siprec_invite_append_sdp(const recording_t *recording,
     int n;
 
     if (!recording->separate) {
-        switch_copy_string(buf, "a=label:1", len);
+        switch_snprintf(buf, len, "a=label:%s", recording->label1);
         return SWITCH_STATUS_SUCCESS;
     }
-    n = siprec_sdp_separate_append(buf, len, direction);
+    n = siprec_sdp_separate_append(buf, len, direction, recording->label1, recording->label2);
     return (n > 0 && (size_t)n < len) ? SWITCH_STATUS_SUCCESS : SWITCH_STATUS_FALSE;
+}
+
+/* add_extra_headers: the headers the start asked for, on the INVITE and,
+ * where marked, on our BYE. */
+static void add_extra_headers(const recording_t *recording, switch_event_t *ovars)
+{
+    const char *cursor = recording->headers;
+    char name[64], value[256], var[96];
+    int bye = 0, got;
+
+    while ((got = siprec_header_next(&cursor, name, sizeof(name), value, sizeof(value), &bye)) != 0) {
+        if (got < 0) {
+            switch_log_printf(SWITCH_CHANNEL_SESSION_LOG(recording->session), SWITCH_LOG_WARNING,
+                "siprec: an extra header was refused (X-Name=value, printable)\n");
+            continue;
+        }
+        switch_snprintf(var, sizeof(var), "sip_h_%s", name);
+        switch_event_add_header_string(ovars, SWITCH_STACK_BOTTOM, var, value);
+        if (bye) {
+            switch_snprintf(var, sizeof(var), "sip_bye_h_%s", name);
+            switch_event_add_header_string(ovars, SWITCH_STACK_BOTTOM, var, value);
+        }
+    }
 }
 
 switch_status_t siprec_invite_send(
@@ -213,6 +237,7 @@ switch_status_t siprec_invite_send(
         "sip_h_Require", "siprec");
     switch_event_add_header_string(ovars, SWITCH_STACK_BOTTOM,
         "sip_multipart", mp_metadata);
+    add_extra_headers(recording, ovars);
 
     /* RFC 7866 §5.2.1: the SRC's Contact in the INVITE to the SRS
      * MUST carry the `+sip.src` feature tag — the bit the SRS keys

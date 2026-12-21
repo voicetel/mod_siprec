@@ -123,6 +123,7 @@ int siprec_sdp_parse_remote_streams(
  * Writes into buf like snprintf and returns its result: the length
  * the full text needs, or a negative value on error. The caller treats
  * a return >= len as truncation. Pure C, unit-tested. */
-int siprec_sdp_separate_append(char *buf, size_t len, const char *direction);
+int siprec_sdp_separate_append(char *buf, size_t len, const char *direction,
+    const char *label1, const char *label2);
 
 #endif /* SIPREC_SDP_H */
