@@ -78,7 +78,7 @@ static void teardown_recording(recording_t *recording);
 
 /* Forward declaration: the public start_recording_session wrapper is
  * defined further down. */
-static switch_status_t start_recording_session_inner(switch_core_session_t *session, const char *recording_server_name, const char *srs_uri);
+static switch_status_t start_recording_session_inner(switch_core_session_t *session, const char *recording_server_name, const char *srs_uri, siprec_track_t track);
 
 /* claim_recording: atomically remove the recording for `key` from
  * the recordings hash and return it, or NULL if it wasn't there.
@@ -493,12 +493,12 @@ switch_status_t start_recording_session(switch_core_session_t *session, const ch
 	if (!siprec_op_begin()) {
 		return SWITCH_STATUS_FALSE;
 	}
-	st = start_recording_session_inner(session, recording_server_name, srs_uri);
+	st = start_recording_session_inner(session, recording_server_name, srs_uri, track);
 	siprec_op_end();
 	return st;
 }
 
-static switch_status_t start_recording_session_inner(switch_core_session_t *session, const char *recording_server_name, const char *srs_uri)
+static switch_status_t start_recording_session_inner(switch_core_session_t *session, const char *recording_server_name, const char *srs_uri, siprec_track_t track)
 {
 	recording_server_t *server = NULL;
 	recording_t *recording = NULL;

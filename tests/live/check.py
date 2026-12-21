@@ -229,7 +229,7 @@ if mode in ("inbound", "outbound"):
 
 if mode == "sideways":
     check(not invites and not rtp, "an unknown track starts nothing", f"{len(invites)} INVITE, {len(rtp)} RTP")
-    check("unknown track 'sideways'" in fslog, "and is logged")
+    check(re.search(r"unknown track '?sideways'? ", fslog) is not None, "and is logged")
     print(f"\n{'PASS' if fails == 0 else 'FAIL'}: {fails} failed check(s)")
     sys.exit(1 if fails else 0)
 
