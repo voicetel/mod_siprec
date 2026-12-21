@@ -738,23 +738,84 @@ static void test_metadata_aor(void) {
     expect_null(siprec_metadata_aor("", "h"), "aor:empty rejected");
 }
 
+static void test_metadata_extension_params(void) {
+    siprec_metadata_participant_t parts[2] = {
+        { .participant_id = "UA==", .aor = "sip:inbound@example.com" },
+        { .participant_id = "UB==", .aor = "sip:outbound@example.com" },
+    };
+    siprec_metadata_stream_t streams[2] = {
+        { .stream_id = "SA==", .participant_idx = 0, .label = "inbound", .heard_by = 2 },
+        { .stream_id = "SB==", .participant_idx = 1, .label = "outbound", .heard_by = 1 },
+    };
+    siprec_metadata_options_t opts = {
+        .session_id = "SESS==", .participants = parts, .participant_count = 2,
+        .streams = streams, .stream_count = 2,
+        .extension_params = "name=my%20rec&k=a%3Cb%26%22c%0Ad%00&=skipped&empty=&bare&bad=%zz%4",
+    };
+    char *xml = siprec_metadata_build(&opts);
+
+    check_contains(xml, "    <ExtensionParameters xmlns=\"http://twilio.com/siprec\">\r\n"
+        "      <Parameter name=\"name\" value=\"my rec\"/>\r\n"
+        "      <Parameter name=\"k\" value=\"a&lt;b&amp;&quot;c&#10;d?\"/>\r\n"
+        "      <Parameter name=\"empty\" value=\"\"/>\r\n"
+        "      <Parameter name=\"bare\" value=\"\"/>\r\n"
+        "      <Parameter name=\"bad\" value=\"%zz%4\"/>\r\n"
+        "    </ExtensionParameters>\r\n  </session>", "ext:parameters decoded, escaped, last in session");
+    check_contains(xml, "participant_id=\"UA==\">\r\n    <send>SA==</send>\r\n    <recv>SB==</recv>", "ext:first side hears the second");
+    check_contains(xml, "participant_id=\"UB==\">\r\n    <send>SB==</send>\r\n    <recv>SA==</recv>", "ext:second side hears the first");
+    siprec_metadata_free(xml);
+
+    opts.extension_params = "";
+    xml = siprec_metadata_build(&opts);
+    check_int(strstr(xml, "ExtensionParameters") == NULL, 1, "ext:none without parameters");
+    siprec_metadata_free(xml);
+}
+
+static void test_header_next(void) {
+    const char *list = "X-A=one%20two&+x-b2=%3Cv%3E&From=evil&X-C=a%0D%0Ab&X-=v&X-D:=v&X-E&X-Long=0123456789012345";
+    const struct { int got, bye; const char *name, *value; } want[] = {
+        { 1, 0, "X-A", "one two" }, { 1, 1, "x-b2", "<v>" }, { -1, 0, NULL, NULL }, { -1, 0, NULL, NULL },
+        { -1, 0, NULL, NULL }, { -1, 0, NULL, NULL }, { 1, 0, "X-E", "" }, { -1, 0, NULL, NULL }, { 0, 0, NULL, NULL },
+    };
+    char name[16], value[16];
+    int bye;
+
+    for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++) {
+        int got = siprec_header_next(&list, name, sizeof(name), value, sizeof(value), &bye);
+        check_int(got, want[i].got, "hdr:result");
+        if (got == 1) {
+            check_str(name, want[i].name, "hdr:name");
+            check_str(value, want[i].value, "hdr:value");
+            check_int(bye, want[i].bye, "hdr:bye mark");
+        }
+    }
+    check_int(siprec_header_next(NULL, name, sizeof(name), value, sizeof(value), &bye), 0, "hdr:NULL list");
+    list = "X-NameThatIsTooLong=v";
+    check_int(siprec_header_next(&list, name, sizeof(name), value, sizeof(value), &bye), -1, "hdr:long name");
+}
+
 static void test_sdp_separate_append(void) {
     char buf[256];
-    int n = siprec_sdp_separate_append(buf, sizeof(buf), "sendonly");
+    int n = siprec_sdp_separate_append(buf, sizeof(buf), "sendonly", "1", "2");
     check_int(n > 0 && (size_t)n < sizeof(buf), 1, "sep-append:fits");
     check_str(buf,
         "a=label:1\r\na=sendonly\r\n"
         "m=audio 9 RTP/AVP 0 8\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:8 PCMA/8000\r\n"
         "a=label:2",
         "sep-append:sendonly text");
-    n = siprec_sdp_separate_append(buf, sizeof(buf), "inactive");
+    n = siprec_sdp_separate_append(buf, sizeof(buf), "inactive", "1", "2");
     check_int(n > 0 && (size_t)n < sizeof(buf), 1, "sep-append:inactive fits");
     check_contains(buf, "a=label:1\r\na=inactive\r\nm=audio", "sep-append:inactive closes stream 1");
-    check_int(siprec_sdp_separate_append(buf, sizeof(buf), "sendrecv"), -1, "sep-append:reject sendrecv");
-    check_int(siprec_sdp_separate_append(buf, sizeof(buf), NULL), -1, "sep-append:reject NULL direction");
-    check_int(siprec_sdp_separate_append(NULL, 10, "sendonly"), -1, "sep-append:reject NULL buf");
-    check_int(siprec_sdp_separate_append(buf, 0, "sendonly"), -1, "sep-append:reject zero len");
-    check_int(siprec_sdp_separate_append(buf, 8, "sendonly") >= 8, 1, "sep-append:reports truncation");
+    check_int(siprec_sdp_separate_append(buf, sizeof(buf), "sendrecv", "1", "2"), -1, "sep-append:reject sendrecv");
+    check_int(siprec_sdp_separate_append(buf, sizeof(buf), NULL, "1", "2"), -1, "sep-append:reject NULL direction");
+    check_int(siprec_sdp_separate_append(NULL, 10, "sendonly", "1", "2"), -1, "sep-append:reject NULL buf");
+    n = siprec_sdp_separate_append(buf, sizeof(buf), "sendonly", "inbound", "outbound");
+    check_int(n > 0 && (size_t)n < sizeof(buf), 1, "sep-append:named labels fit");
+    check_contains(buf, "a=label:inbound\r\na=sendonly\r\nm=audio", "sep-append:first named label");
+    check_contains(buf, "a=label:outbound", "sep-append:second named label");
+    check_int(siprec_sdp_separate_append(buf, sizeof(buf), "sendonly", NULL, "2"), -1, "sep-append:reject NULL label");
+    check_int(siprec_sdp_separate_append(buf, 0, "sendonly", "1", "2"), -1, "sep-append:reject zero len");
+    check_int(siprec_sdp_separate_append(buf, 8, "sendonly", "1", "2") >= 8, 1, "sep-append:reports truncation");
 }
 
 static void test_sdp_addr_kind(void) {
@@ -963,6 +1024,8 @@ static void test_uri_check(void) {
 
 int main(void) {
     test_parse_remote_streams();
+    test_metadata_extension_params();
+    test_header_next();
     test_sdp_separate_append();
     test_sdp_addr_kind();
 

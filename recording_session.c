@@ -78,7 +78,7 @@ static void teardown_recording(recording_t *recording);
 
 /* Forward declaration: the public start_recording_session wrapper is
  * defined further down. */
-static switch_status_t start_recording_session_inner(switch_core_session_t *session, const char *recording_server_name, const char *srs_uri, siprec_track_t track);
+static switch_status_t start_recording_session_inner(switch_core_session_t *session, const char *recording_server_name, const char *srs_uri, const siprec_start_options_t *opts);
 
 /* claim_recording: atomically remove the recording for `key` from
  * the recordings hash and return it, or NULL if it wasn't there.
@@ -486,19 +486,19 @@ static recording_server_t *copy_server_chain(switch_memory_pool_t *pool, const r
  * can run the deferred teardown, and it binds the call's hangup
  * handler), and a start that races shutdown refuses rather than bind
  * handlers into a module that is going away. */
-switch_status_t start_recording_session(switch_core_session_t *session, const char *recording_server_name, const char *srs_uri, siprec_track_t track)
+switch_status_t start_recording_session(switch_core_session_t *session, const char *recording_server_name, const char *srs_uri, const siprec_start_options_t *opts)
 {
 	switch_status_t st;
 
 	if (!siprec_op_begin()) {
 		return SWITCH_STATUS_FALSE;
 	}
-	st = start_recording_session_inner(session, recording_server_name, srs_uri, track);
+	st = start_recording_session_inner(session, recording_server_name, srs_uri, opts);
 	siprec_op_end();
 	return st;
 }
 
-static switch_status_t start_recording_session_inner(switch_core_session_t *session, const char *recording_server_name, const char *srs_uri, siprec_track_t track)
+static switch_status_t start_recording_session_inner(switch_core_session_t *session, const char *recording_server_name, const char *srs_uri, const siprec_start_options_t *opts)
 {
 	recording_server_t *server = NULL;
 	recording_t *recording = NULL;
@@ -523,6 +523,7 @@ static switch_status_t start_recording_session_inner(switch_core_session_t *sess
 	char stream_id[SIPREC_METADATA_ID_LEN + 1];
 	char stream2_id[SIPREC_METADATA_ID_LEN + 1];
 	size_t rx_idx;
+	size_t mopts_participants;
 	siprec_metadata_participant_t parts[2];
 	siprec_metadata_stream_t streams_arr[2];
 	char associate_time[64] = {0};
@@ -620,8 +621,19 @@ static switch_status_t start_recording_session_inner(switch_core_session_t *sess
 	}
 
 	recording->server = server;
-	recording->track = track;
-	if (track == SIPREC_TRACK_BOTH) {
+	recording->track = opts->track;
+	recording->label1 = "1";
+	recording->label2 = "2";
+	if (opts->host) {
+		recording->label1 = opts->track == SIPREC_TRACK_OUTBOUND ? "outbound" : "inbound";
+		recording->label2 = "outbound";
+	}
+	if (opts->headers) {
+		recording->headers = switch_core_strdup(recording->pool, opts->headers);
+	}
+	if (opts->track == SIPREC_TRACK_BOTH && opts->host) {
+		recording->separate = 1;
+	} else if (opts->track == SIPREC_TRACK_BOTH) {
 		recording->separate = server->separate_streams >= 0
 			? server->separate_streams : (globals.separate_streams ? 1 : 0);
 	}
@@ -747,16 +759,33 @@ static switch_status_t start_recording_session_inner(switch_core_session_t *sess
 
 	streams_arr[0].stream_id       = stream_id;
 	streams_arr[0].mode            = SIPREC_STREAM_SEND;
-	if (track == SIPREC_TRACK_OUTBOUND) {
+	if (opts->track == SIPREC_TRACK_OUTBOUND) {
 		streams_arr[0].participant_idx = 1 - rx_idx;
 	} else {
-		streams_arr[0].participant_idx = (recording->separate || track == SIPREC_TRACK_INBOUND) ? rx_idx : 0;
+		streams_arr[0].participant_idx = (recording->separate || opts->track == SIPREC_TRACK_INBOUND) ? rx_idx : 0;
 	}
-	streams_arr[0].label           = "1";
+	streams_arr[0].label           = recording->label1;
+	streams_arr[0].heard_by        = 0;
 	streams_arr[1].stream_id       = stream2_id;
 	streams_arr[1].mode            = SIPREC_STREAM_SEND;
 	streams_arr[1].participant_idx = 1 - rx_idx;
-	streams_arr[1].label           = "2";
+	streams_arr[1].label           = recording->label2;
+	streams_arr[1].heard_by        = 0;
+
+	mopts_participants = 2;
+	if (opts->host) {
+		/* The two sides of this leg, not the call's two parties. */
+		parts[0].aor = switch_core_sprintf(recording->pool, "sip:%s@%s", recording->label1, opts->host);
+		parts[1].aor = switch_core_sprintf(recording->pool, "sip:%s@%s", recording->label2, opts->host);
+		streams_arr[0].participant_idx = 0;
+		streams_arr[1].participant_idx = 1;
+		if (recording->separate) {
+			streams_arr[0].heard_by = 2;
+			streams_arr[1].heard_by = 1;
+		} else {
+			mopts_participants = 1;
+		}
+	}
 
 	{
 		time_t now = time(NULL);
@@ -772,7 +801,8 @@ static switch_status_t start_recording_session_inner(switch_core_session_t *sess
 	mopts.associate_time_utc = associate_time;
 	mopts.datamode           = SIPREC_DATAMODE_COMPLETE;
 	mopts.participants       = parts;
-	mopts.participant_count  = 2;
+	mopts.participant_count  = mopts_participants;
+	mopts.extension_params   = opts->params;
 	mopts.streams            = streams_arr;
 	mopts.stream_count       = recording->separate ? 2 : 1;
 	metadata_body = siprec_metadata_build(&mopts);

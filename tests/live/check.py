@@ -9,6 +9,7 @@ failure.
     check.py codec    <capture.json> <fs.log>   PCMA call, SRS answers PCMU
     check.py separate <capture.json> <fs.log>   separate RX/TX streams
     check.py inbound|outbound <capture.json> <fs.log>  one side only
+    check.py named|namedout <capture.json> <fs.log>  Twilio-compatible form
     check.py sideways <capture.json> <fs.log>   unknown track
     check.py ipv6     <capture.json> <fs.log>   SRS answers c=IN IP6 ::1
     check.py fallback <capture.json> <fs.log>   separate requested, 2nd declined
@@ -230,6 +231,42 @@ if mode in ("inbound", "outbound"):
 if mode == "sideways":
     check(not invites and not rtp, "an unknown track starts nothing", f"{len(invites)} INVITE, {len(rtp)} RTP")
     check(re.search(r"unknown track '?sideways'? ", fslog) is not None, "and is logged")
+    print(f"\n{'PASS' if fails == 0 else 'FAIL'}: {fails} failed check(s)")
+    sys.exit(1 if fails else 0)
+
+if mode in ("named", "namedout"):
+    # siprec tw <uri> both|outbound vml.voice.tel <params> <headers> -> 3 s -> pause.
+    sides = ["inbound", "outbound"] if mode == "named" else ["outbound"]
+    if not check(len(invites) == 2, "INVITE and the pause re-INVITE", f"{len(invites)}"):
+        sys.exit(1)
+    for name, msg, want in (("initial", invites[0], "sendonly"), ("pause", invites[1], "inactive")):
+        secs = audio_sections(msg["body"])
+        labels = [re.findall(r"(?m)^a=label:(\S+)", sec) for sec in secs]
+        check(labels == [[x] for x in sides], f"{name} offer: one labelled stream per side", str(labels))
+        check(all(directions(sec) == [want] for sec in secs), f"{name} offer is a={want}")
+    m = re.search(r"<\?xml.*?</recording>", invites[0]["body"], re.S)
+    ns, ext = "{urn:ietf:params:xml:ns:recording:1}", "{http://twilio.com/siprec}"
+    root = ET.fromstring(m.group(0))
+    who = {p_.get("participant_id"): p_.find(ns + "nameID").get("aor") for p_ in root.iter(ns + "participant")}
+    check(sorted(who.values()) == [f"sip:{x}@vml.voice.tel" for x in sides], "participants are the sides", str(sorted(who.values())))
+    label = {st.get("stream_id"): st.findtext(ns + "label") for st in root.iter(ns + "stream")}
+    got = {}
+    for a in root.iter(ns + "participantstreamassoc"):
+        got[who[a.get("participant_id")].split(":")[1].split("@")[0]] = (
+            [label[x.text] for x in a.iter(ns + "send")], [label[x.text] for x in a.iter(ns + "recv")])
+    want = {x: ([x], [y for y in sides if y != x]) for x in sides}
+    check(got == want, "each side sends its stream and hears the other", str(got))
+    params = [(x.get("name"), x.get("value")) for x in root.find(ns + "session").iter(ext + "Parameter")]
+    check(params == [("name", "my rec"), ("connectorName", "tw"), ("k", "a<b&c")], "parameters", str(params))
+    check((hdr(invites[0], "X-Twilio-AccountSid"), hdr(invites[0], "X-Twilio-CallSid")) == (["ACtest"], ["CAtest"]), "headers on the INVITE")
+    check(len(byes) == 1 and hdr(byes[0], "X-Twilio-CallSid") == ["CAtest"] and not hdr(byes[0], "X-Twilio-AccountSid"),
+          "the marked header alone on the BYE")
+    for i, side in enumerate(sides):
+        st = [p_ for p_ in rtp if p_[8] == i]
+        mine, other = (440.0, 1000.0) if side == "inbound" else (1000.0, 440.0)
+        mid = st[len(st) // 4: len(st) // 4 + 40]
+        good, bad = tone_purity(mid, ulaw, mine), tone_purity(mid, ulaw, other)
+        check(len(st) > 100 and good > 0.9 and bad < 0.05, f"stream {side} carries that side alone", f"{len(st)} packets, {good:.3f}, {bad:.3f}")
     print(f"\n{'PASS' if fails == 0 else 'FAIL'}: {fails} failed check(s)")
     sys.exit(1 if fails else 0)
 

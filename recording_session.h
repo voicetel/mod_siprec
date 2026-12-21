@@ -47,8 +47,7 @@
  *       config lookup is skipped and the recording targets this URI
  *       directly (the handle is used only for keying). NULL keeps
  *       the config-driven path.
- *   track — both sides of the leg, or only what it receives (inbound)
- *       or sends (outbound).
+ *   opts — the side to record and how to describe it to the server.
  *
  * Returns SUCCESS once the SRS answered and the media fork attached,
  * with the recording still live; INUSE when this leg already has a
@@ -56,7 +55,7 @@
  * starts); FALSE for any other failure, after which nothing is
  * recording for this start.
  */
-switch_status_t start_recording_session(switch_core_session_t *session, const char *recording_server_name, const char *srs_uri, siprec_track_t track);
+switch_status_t start_recording_session(switch_core_session_t *session, const char *recording_server_name, const char *srs_uri, const siprec_start_options_t *opts);
 switch_status_t stop_recording_session(switch_core_session_t *session);
 switch_status_t stop_recording_session_for_server(switch_core_session_t *session, const char *server_name);
 

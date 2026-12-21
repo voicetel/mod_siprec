@@ -235,16 +235,16 @@ static void siprec_outcome_set(switch_core_session_t *session, const char *var, 
  * "failed" (nothing is recording for this start). */
 static const char *siprec_start_app(switch_core_session_t *session, const char *data)
 {
-	char *argv[4] = { 0 };
+	char *argv[6] = { 0 };
 	int argc;
 	char *mydata = NULL;
 	const char *recording_server_name = NULL;
 	const char *srs_uri = NULL;
-	siprec_track_t track = SIPREC_TRACK_BOTH;
+	siprec_start_options_t opts = { 0 };
 
 	if (zstr(data)) {
 		switch_log_printf(SWITCH_CHANNEL_SESSION_LOG(session), SWITCH_LOG_ERROR,
-			"siprec: no arguments — usage: siprec <recording_server> [<srs-sip-uri> [both|inbound|outbound]]\n");
+			"siprec: no arguments — usage: siprec <recording_server> [<srs-sip-uri> [both|inbound|outbound [<host> [<params> [<headers>]]]]]\n");
 		return "failed";
 	}
 
@@ -252,7 +252,8 @@ static const char *siprec_start_app(switch_core_session_t *session, const char *
 		return "failed";
 	}
 
-	/* Grammar: siprec <handle> [<srs-sip-uri> [both|inbound|outbound]]
+	/* Grammar: siprec <handle> [<srs-sip-uri> [both|inbound|outbound
+	 *                                           [<host> [<params> [<headers>]]]]]
 	 *   argv[0]  recording handle — selects the siprec.conf
 	 *            <recording-server> (config path) AND is the key for
 	 *            siprec_pause/resume/stop. Required.
@@ -266,6 +267,12 @@ static const char *siprec_start_app(switch_core_session_t *session, const char *
 	 *            receives, "outbound" what it sends, "both" (default)
 	 *            the two. Another word fails the start: recording more
 	 *            than was asked for is not a fallback.
+	 *   argv[3]  optional host: name the streams and participants after
+	 *            the side ("inbound", "sip:inbound@<host>"), and send
+	 *            "both" as two streams.
+	 *   argv[4]  optional name=value&... for the metadata, "-" for none.
+	 *   argv[5]  optional X-Name=value&... headers.
+	 *            Both are percent-encoded, so no word holds a space.
 	 */
 	argc = switch_separate_string(mydata, ' ', argv, (sizeof(argv) / sizeof(argv[0])));
 	if (argc >= 1 && !zstr(argv[0])) {
@@ -287,9 +294,9 @@ static const char *siprec_start_app(switch_core_session_t *session, const char *
 	}
 	if (argc >= 3 && !zstr(argv[2]) && strcmp(argv[2], "both")) {
 		if (!strcmp(argv[2], "inbound")) {
-			track = SIPREC_TRACK_INBOUND;
+			opts.track = SIPREC_TRACK_INBOUND;
 		} else if (!strcmp(argv[2], "outbound")) {
-			track = SIPREC_TRACK_OUTBOUND;
+			opts.track = SIPREC_TRACK_OUTBOUND;
 		} else {
 			switch_log_printf(SWITCH_CHANNEL_SESSION_LOG(session), SWITCH_LOG_ERROR,
 				"siprec: unknown track '%s' (both, inbound or outbound); recording NOT started\n",
@@ -297,8 +304,22 @@ static const char *siprec_start_app(switch_core_session_t *session, const char *
 			return "failed";
 		}
 	}
+	if (argc >= 4 && !zstr(argv[3])) {
+		if (siprec_uri_check(switch_core_session_sprintf(session, "sip:inbound@%s", argv[3]))) {
+			switch_log_printf(SWITCH_CHANNEL_SESSION_LOG(session), SWITCH_LOG_ERROR,
+				"siprec: '%s' is not a host; recording NOT started\n", argv[3]);
+			return "failed";
+		}
+		opts.host = argv[3];
+	}
+	if (argc >= 5 && !zstr(argv[4]) && strcmp(argv[4], "-")) {
+		opts.params = argv[4];
+	}
+	if (argc >= 6 && !zstr(argv[5])) {
+		opts.headers = argv[5];
+	}
 
-	switch (start_recording_session(session, recording_server_name, srs_uri, track)) {
+	switch (start_recording_session(session, recording_server_name, srs_uri, &opts)) {
 	case SWITCH_STATUS_SUCCESS:
 		return "success";
 	case SWITCH_STATUS_INUSE:

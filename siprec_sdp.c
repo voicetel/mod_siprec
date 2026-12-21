@@ -105,20 +105,21 @@ int siprec_sdp_parse_remote_streams(
     return n;
 }
 
-int siprec_sdp_separate_append(char *buf, size_t len, const char *direction)
+int siprec_sdp_separate_append(char *buf, size_t len, const char *direction,
+    const char *label1, const char *label2)
 {
-    if (!buf || len == 0 || !direction
+    if (!buf || len == 0 || !direction || !label1 || !label2
         || (strcmp(direction, "sendonly") && strcmp(direction, "inactive"))) {
         return -1;
     }
     return snprintf(buf, len,
-        "a=label:1\r\n"
+        "a=label:%s\r\n"
         "a=%s\r\n"
         "m=audio 9 RTP/AVP 0 8\r\n"
         "a=rtpmap:0 PCMU/8000\r\n"
         "a=rtpmap:8 PCMA/8000\r\n"
-        "a=label:2",
-        direction);
+        "a=label:%s",
+        label1, direction, label2);
 }
 
 int siprec_sdp_addr_kind(const char *ip)
