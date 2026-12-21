@@ -8,6 +8,8 @@ failure.
     check.py failover <capture.json> <fs.log>   dead primary, live backup
     check.py codec    <capture.json> <fs.log>   PCMA call, SRS answers PCMU
     check.py separate <capture.json> <fs.log>   separate RX/TX streams
+    check.py inbound|outbound <capture.json> <fs.log>  one side only
+    check.py sideways <capture.json> <fs.log>   unknown track
     check.py ipv6     <capture.json> <fs.log>   SRS answers c=IN IP6 ::1
     check.py fallback <capture.json> <fs.log>   separate requested, 2nd declined
     check.py srsbye   <capture.json> <fs.log>   SRS ends the dialog; restart
@@ -197,6 +199,37 @@ if mode == "separate":
     m2 = re.findall(r"RTP fork stream\[(\d)\] .* closing: (\d+) packets sent, (\d+) send failures", fslog)
     check(sorted({x[0] for x in m2}) == ["0", "1"] and all(x[2] == "0" for x in m2),
           "both forks closed with no send failures", str(m2[-2:]))
+    print(f"\n{'PASS' if fails == 0 else 'FAIL'}: {fails} failed check(s)")
+    sys.exit(1 if fails else 0)
+
+if mode in ("inbound", "outbound"):
+    # siprec one <uri> inbound|outbound -> 3 s. The far end plays 440 Hz,
+    # the recorded (outbound) leg itself 1000 Hz.
+    mine, other = (440.0, 1000.0) if mode == "inbound" else (1000.0, 440.0)
+    if not check(len(invites) == 1, "SRS received one INVITE", f"{len(invites)}"):
+        sys.exit(1)
+    secs = audio_sections(invites[0]["body"])
+    check(len(secs) == 1 and directions(secs[0]) == ["sendonly"], "the offer has one sendonly stream", f"{len(secs)}")
+    m = re.search(r"<\?xml.*?</recording>", invites[0]["body"], re.S)
+    ns = "{urn:ietf:params:xml:ns:recording:1}"
+    if check(m is not None, "metadata present"):
+        root = ET.fromstring(m.group(0))
+        aor = {p_.get("participant_id"): p_.find(ns + "nameID").get("aor") for p_ in root.iter(ns + "participant")}
+        senders = [aor.get(a.get("participant_id"), "") for a in root.iter(ns + "participantstreamassoc")
+                   if a.find(ns + "send") is not None]
+        check(len(senders) == 1 and ("siprec_tone" in senders[0]) == (mode == "inbound"),
+              "the stream is attributed to the side that speaks", str(senders))
+    check(len(rtp) > 100 and {p_[8] for p_ in rtp} == {0}, "RTP on one stream", f"{len(rtp)}")
+    check(all(((b[1] - a[1]) & 0xFFFF) == 1 for a, b in zip(rtp, rtp[1:])), "contiguous sequence numbers")
+    mid = rtp[len(rtp) // 4: len(rtp) // 4 + 40]
+    good, bad = tone_purity(mid, ulaw, mine), tone_purity(mid, ulaw, other)
+    check(good > 0.9 and bad < 0.05, f"only the {mode} side is recorded", f"own tone {good:.3f}, other side {bad:.3f}")
+    print(f"\n{'PASS' if fails == 0 else 'FAIL'}: {fails} failed check(s)")
+    sys.exit(1 if fails else 0)
+
+if mode == "sideways":
+    check(not invites and not rtp, "an unknown track starts nothing", f"{len(invites)} INVITE, {len(rtp)} RTP")
+    check(re.search(r"unknown track '?sideways'? ", fslog) is not None, "and is logged")
     print(f"\n{'PASS' if fails == 0 else 'FAIL'}: {fails} failed check(s)")
     sys.exit(1 if fails else 0)
 

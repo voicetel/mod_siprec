@@ -70,6 +70,13 @@ struct recording_server {
 	 * accepts. NULL on the last entry. */
 	struct recording_server *next;
 };
+/* Which side of the recorded leg goes to the SRS. */
+typedef enum {
+	SIPREC_TRACK_BOTH = 0,
+	SIPREC_TRACK_INBOUND,	/* what the leg receives */
+	SIPREC_TRACK_OUTBOUND	/* what the leg sends */
+} siprec_track_t;
+
 typedef struct recording_server recording_server_t;
 
 /* Forward declarations for components defined elsewhere. The
@@ -115,6 +122,10 @@ struct recording {
 	 * 0 = one mixed stream. The offer's m= lines follow this for the
 	 * life of the dialog (RFC 3264 §8 forbids dropping m= lines). */
 	int separate;
+
+	/* Which side of the leg is recorded, fixed at start. One side is one
+	 * stream, whatever separate-streams says. */
+	siprec_track_t track;
 
 	/* SIP signalling context — populated by siprec_invite_send.
 	 * Owns the recording-leg session pointer + dialog

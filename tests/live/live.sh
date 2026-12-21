@@ -13,6 +13,9 @@
 #   separate  siprec sep (separate-streams) -> pause -> resume while the
 #             recorded leg plays 1000 Hz and its far end 440 Hz: RX and TX
 #             arrive as two labelled streams, one tone each
+#   inbound, outbound  a third argument: the same two tones, and only the
+#             received (440 Hz) or the sent one (1000 Hz) reaches the SRS
+#   sideways  an unknown third argument: nothing is sent to the SRS
 #   ipv6      SRS answers c=IN IP6 ::1: the fork must send RTP over IPv6
 #   fallback  separate-streams on, SRS declines the 2nd stream: the module
 #             falls back to one mixed stream
@@ -156,6 +159,33 @@ cat > "${CONF}/dialplan/default/00_siprec_live.xml" <<EOF
       <action application="hangup"/>
     </condition>
   </extension>
+  <extension name="siprec_live_inbound">
+    <condition field="destination_number" expression="^siprec_live_inbound\$">
+      <action application="answer"/>
+      <action application="sleep" data="500"/>
+      <action application="siprec" data="one sip:${IP}:5070;transport=udp inbound"/>
+      <action application="playback" data="tone_stream://%(3000,0,1000)"/>
+      <action application="hangup"/>
+    </condition>
+  </extension>
+  <extension name="siprec_live_outbound">
+    <condition field="destination_number" expression="^siprec_live_outbound\$">
+      <action application="answer"/>
+      <action application="sleep" data="500"/>
+      <action application="siprec" data="one sip:${IP}:5070;transport=udp outbound"/>
+      <action application="playback" data="tone_stream://%(3000,0,1000)"/>
+      <action application="hangup"/>
+    </condition>
+  </extension>
+  <extension name="siprec_live_sideways">
+    <condition field="destination_number" expression="^siprec_live_sideways\$">
+      <action application="answer"/>
+      <action application="sleep" data="500"/>
+      <action application="siprec" data="one sip:${IP}:5070;transport=udp sideways"/>
+      <action application="playback" data="tone_stream://%(3000,0,1000)"/>
+      <action application="hangup"/>
+    </condition>
+  </extension>
   <extension name="siprec_live_sep">
     <condition field="destination_number" expression="^siprec_live_sep\$">
       <action application="answer"/>
@@ -247,6 +277,9 @@ run_call stop siprec_live_stop
 run_call failover siprec_live_failover
 run_call codec siprec_live_codec "{absolute_codec_string=PCMA}"
 run_call separate siprec_live_sep
+run_call inbound siprec_live_inbound
+run_call outbound siprec_live_outbound
+run_call sideways siprec_live_sideways
 run_call ipv6 siprec_live "" "--ip6 ::1"
 run_call fallback siprec_live_sep "" "--reject-second"
 CALLSID=CA5d1b0c0ffee0123456789abcdef01234
@@ -294,7 +327,7 @@ echo "--- negotiated codecs:"; grep -oE "Set Codec sofia/[a-z]+/[^ ]+ [A-Za-z0-9
 echo "--- mod_siprec log lines (INFO and above):"
 grep -E "siprec_[a-z]+\.c:[0-9]+ siprec|mod_siprec" "${OUT}/fs.log" | grep -v "\[DEBUG\]" | sed -E 's/^[0-9a-f-]{36} //' | cut -c1-200
 rc=0
-for mode in main stop failover codec separate ipv6 fallback srsbye long unload reloaded; do
+for mode in main stop failover codec separate inbound outbound sideways ipv6 fallback srsbye long unload reloaded; do
     echo "--- checks: ${mode}"
     python3 "${HERE}/check.py" "$mode" "${OUT}/${mode}.json" "${OUT}/fs.log" || rc=1
 done
