@@ -812,6 +812,13 @@ static switch_status_t start_recording_session_inner(switch_core_session_t *sess
 	mopts.streams            = streams_arr;
 	mopts.stream_count       = recording->separate ? 2 : 1;
 	metadata_body = siprec_metadata_build(&mopts);
+	if (opts->host) {
+		recording->bye_session_id = switch_core_strdup(recording->pool, session_id);
+		for (size_t i = 0; i < mopts_participants && i < 2; i++) {
+			recording->bye_participant_ids[i] = switch_core_strdup(recording->pool, parts[i].participant_id);
+		}
+		recording->bye_participant_count = mopts_participants;
+	}
 	if (!metadata_body) {
 		switch_log_printf(SWITCH_CHANNEL_SESSION_LOG(session),
 			SWITCH_LOG_ERROR, "siprec: metadata build failed\n");

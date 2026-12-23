@@ -170,6 +170,15 @@ char *siprec_metadata_build(const siprec_metadata_options_t *opts);
 int siprec_header_next(const char **cursor, char *name, size_t name_len,
     char *value, size_t value_len, int *bye);
 
+/* siprec_metadata_build_bye: the partial metadata a Twilio-shaped SRC
+ * sends on its BYE (live Twilio captures, callBroadcast #771): datamode
+ * partial, the session's <stop-time>, and one <participantsessionassoc>
+ * per participant of the INVITE's metadata with the same time as its
+ * <disassociate-time>. `time_utc` is an RFC 3339 dateTime. Returns NULL
+ * on invalid input; free with siprec_metadata_free(). */
+char *siprec_metadata_build_bye(const char *session_id, const char *const *participant_ids,
+    size_t participant_count, const char *time_utc);
+
 /* Free a buffer returned by siprec_metadata_build. NULL-safe. */
 void siprec_metadata_free(char *buf);
 

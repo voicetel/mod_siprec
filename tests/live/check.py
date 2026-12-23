@@ -24,6 +24,7 @@ import base64
 import binascii
 import json
 import math
+import os
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -269,6 +270,24 @@ if mode in ("named", "namedout"):
     check((hdr(invites[0], "X-Twilio-AccountSid"), hdr(invites[0], "X-Twilio-CallSid")) == (["ACtest"], ["CAtest"]), "headers on the INVITE")
     check(len(byes) == 1 and hdr(byes[0], "X-Twilio-CallSid") == ["CAtest"] and not hdr(byes[0], "X-Twilio-AccountSid"),
           "the marked header alone on the BYE")
+    # #771: the BYE carries Twilio's partial metadata. Needs the mod_sofia
+    # patch that sends sip_send_bye_* (callBroadcast freeswitch/patches);
+    # a vanilla mod_sofia sends a bare BYE, so the check runs on request.
+    if os.environ.get("SIPREC_EXPECT_BYE_BODY") == "1" and byes:
+        bm = re.search(r"<\?xml.*?</recording>", byes[0]["body"], re.S)
+        if check(bm is not None and "multipart/mixed" in (hdr(byes[0], "Content-Type") or [""])[0], "the BYE carries multipart metadata",
+                 str(hdr(byes[0], "Content-Type"))):
+            broot = ET.fromstring(bm.group(0))
+            sess = root.find(ns + "session").get("session_id")
+            check(broot.findtext(ns + "datamode") == "partial", "BYE metadata is partial")
+            bsess = broot.find(ns + "session")
+            stop = bsess.findtext(ns + "stop-time") if bsess is not None else None
+            check(bsess is not None and bsess.get("session_id") == sess and stop, "BYE names the INVITE's session with a stop-time", str(stop))
+            assoc = [(a_.get("participant_id"), a_.get("session_id"), a_.findtext(ns + "disassociate-time")) for a_ in broot.iter(ns + "participantsessionassoc")]
+            check(sorted(x[0] for x in assoc) == sorted(who) and all(x[1] == sess and x[2] == stop for x in assoc),
+                  "one disassociation per participant, at the stop-time", str(len(assoc)))
+            check(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{9}Z", stop or "") is not None, "times carry nine fractional digits", str(stop))
+        check(hdr(byes[0], "Require") == ["siprec"], "Require: siprec on the BYE", str(hdr(byes[0], "Require")))
     for i, side in enumerate(sides):
         st = [p_ for p_ in rtp if p_[8] == i]
         mine, other = (440.0, 1000.0) if side == "inbound" else (1000.0, 440.0)

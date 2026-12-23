@@ -794,6 +794,27 @@ static void test_header_next(void) {
     check_int(siprec_header_next(&list, name, sizeof(name), value, sizeof(value), &bye), -1, "hdr:long name");
 }
 
+static void test_metadata_bye(void) {
+    const char *ids[2] = { "cGFydGljaXBhbnQtb25lAA==", "cGFydGljaXBhbnQtdHdvAA==" };
+    char *x = siprec_metadata_build_bye("c2Vzc2lvbi1pZC0xMjM0NQ==", ids, 2, "2026-12-21T21:12:48.650911000Z");
+    check_int(x != NULL, 1, "bye-meta:built");
+    if (x) {
+        check_contains(x, "<datamode>partial</datamode>", "bye-meta:partial");
+        check_contains(x, "<session session_id=\"c2Vzc2lvbi1pZC0xMjM0NQ==\">\r\n    <stop-time>2026-12-21T21:12:48.650911000Z</stop-time>", "bye-meta:stop-time");
+        check_contains(x, "<participantsessionassoc participant_id=\"cGFydGljaXBhbnQtb25lAA==\" session_id=\"c2Vzc2lvbi1pZC0xMjM0NQ==\">\r\n    <disassociate-time>2026-12-21T21:12:48.650911000Z</disassociate-time>", "bye-meta:first participant");
+        check_contains(x, "participant_id=\"cGFydGljaXBhbnQtdHdvAA==\"", "bye-meta:second participant");
+        check_int(strstr(x, "<group") == NULL && strstr(x, "<stream") == NULL, 1, "bye-meta:no group or stream");
+        siprec_metadata_free(x);
+    }
+    x = siprec_metadata_build_bye("c2Vzc2lvbi1pZC0xMjM0NQ==", ids, 1, "2026-12-21T21:12:48Z");
+    check_int(x != NULL && strstr(x, "cGFydGljaXBhbnQtdHdvAA==") == NULL, 1, "bye-meta:one participant only");
+    siprec_metadata_free(x);
+    check_int(siprec_metadata_build_bye(NULL, ids, 2, "t") == NULL, 1, "bye-meta:reject no session");
+    check_int(siprec_metadata_build_bye("s", ids, 2, "") == NULL, 1, "bye-meta:reject empty time");
+    check_int(siprec_metadata_build_bye("s", NULL, 1, "t") == NULL, 1, "bye-meta:reject NULL ids");
+    { const char *bad[1] = { "" }; check_int(siprec_metadata_build_bye("s", bad, 1, "t") == NULL, 1, "bye-meta:reject empty id"); }
+}
+
 static void test_sdp_separate_append(void) {
     char buf[256];
     int n = siprec_sdp_separate_append(buf, sizeof(buf), "sendonly", "1", "2", 0);
@@ -1034,6 +1055,7 @@ int main(void) {
     test_metadata_extension_params();
     test_header_next();
     test_sdp_separate_append();
+    test_metadata_bye();
     test_sdp_addr_kind();
 
     test_metadata_two_participants();

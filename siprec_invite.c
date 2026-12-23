@@ -577,6 +577,43 @@ switch_status_t siprec_invite_send_failover(
     return SWITCH_STATUS_FALSE;
 }
 
+/* set_bye_metadata: a Twilio-shaped recording's BYE carries the partial
+ * metadata Twilio sends (stop-time and disassociate-time, multipart like
+ * the INVITE's) and Require: siprec. mod_sofia sends sip_send_bye_* as
+ * the BYE body (freeswitch/patches/mod_sofia-bye-body.patch in
+ * callBroadcast); an unpatched mod_sofia ignores them and sends the BYE
+ * as before. */
+static void set_bye_metadata(const recording_t *recording, switch_channel_t *ch)
+{
+    char when[64], frac[16], boundary[48], *xml, *body;
+    switch_time_t now = switch_micro_time_now();
+    switch_time_exp_t tm;
+    switch_size_t len;
+
+    if (!recording->bye_session_id) {
+        return;
+    }
+    switch_time_exp_gmt(&tm, now);
+    switch_strftime_nocheck(when, &len, sizeof(when), "%Y-%m-%dT%H:%M:%S", &tm);
+    /* Twilio's times carry nine fractional digits. */
+    switch_snprintf(frac, sizeof(frac), ".%06d000Z", (int)(now % 1000000));
+    switch_copy_string(when + strlen(when), frac, sizeof(when) - strlen(when));
+
+    xml = siprec_metadata_build_bye(recording->bye_session_id, recording->bye_participant_ids,
+        recording->bye_participant_count, when);
+    if (!xml) {
+        return;
+    }
+    switch_snprintf(boundary, sizeof(boundary), "siprec-bye-%08x", (unsigned)(now & 0xffffffff));
+    body = switch_core_sprintf(recording->pool,
+        "--%s\r\nContent-Type: application/rs-metadata+xml\r\nContent-Disposition: recording-session\r\n\r\n%s\r\n--%s--\r\n",
+        boundary, xml, boundary);
+    siprec_metadata_free(xml);
+    switch_channel_set_variable_printf(ch, "sip_send_bye_content_type", "multipart/mixed;boundary=%s", boundary);
+    switch_channel_set_variable(ch, "sip_send_bye_body", body);
+    switch_channel_set_variable(ch, "sip_bye_h_Require", "siprec");
+}
+
 switch_status_t siprec_invite_send_bye(recording_t *recording)
 {
     siprec_invite_ctx_t *ctx;
@@ -601,6 +638,7 @@ switch_status_t siprec_invite_send_bye(recording_t *recording)
     }
 
     ch = switch_core_session_get_channel(s);
+    set_bye_metadata(recording, ch);
     /* This is our own BYE, so the leg's watcher has nothing to report;
      * unbind it first. Its table lives in this module, and module
      * unload BYEs every leg: a hangup handler still bound when the .so
