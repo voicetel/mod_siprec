@@ -116,14 +116,16 @@ int siprec_sdp_parse_remote_streams(
  * finishes stream 1 (a=label:1 and its own direction), then opens
  * stream 2 (m=audio, PCMU/PCMA, a=label:2); mod_sofia's trailing ptime
  * and direction (set through origination_audio_mode) land in stream 2.
- * Stream 2 advertises port 9: the SRC is sendonly and never receives
- * on it. `direction` is "sendonly" or "inactive" and must match the
+ * Stream 2 advertises `port`, the local port its RTP is sent from, so
+ * an SRS behind NAT can open its mapping toward it (Twilio's offer names
+ * the real source port of every stream); 0 (no socket reserved) falls
+ * back to 9. `direction` is "sendonly" or "inactive" and must match the
  * origination_audio_mode used for the same offer.
  *
  * Writes into buf like snprintf and returns its result: the length
  * the full text needs, or a negative value on error. The caller treats
  * a return >= len as truncation. Pure C, unit-tested. */
 int siprec_sdp_separate_append(char *buf, size_t len, const char *direction,
-    const char *label1, const char *label2);
+    const char *label1, const char *label2, unsigned port);
 
 #endif /* SIPREC_SDP_H */

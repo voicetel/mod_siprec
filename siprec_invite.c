@@ -45,6 +45,11 @@
  * "set local SDP before originate" hook that mod_sofia lacks.
  */
 #include "siprec_invite.h"
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include "siprec_metadata.h"
 #include "siprec_sdp.h"
 #include "recording_session.h"
@@ -126,8 +131,35 @@ static switch_status_t siprec_invite_append_sdp(const recording_t *recording,
         switch_snprintf(buf, len, "a=label:%s", recording->label1);
         return SWITCH_STATUS_SUCCESS;
     }
-    n = siprec_sdp_separate_append(buf, len, direction, recording->label1, recording->label2);
+    n = siprec_sdp_separate_append(buf, len, direction, recording->label1, recording->label2,
+        recording->stream2_port);
     return (n > 0 && (size_t)n < len) ? SWITCH_STATUS_SUCCESS : SWITCH_STATUS_FALSE;
+}
+
+/* reserve_stream2: in separate mode, bind the socket stream 2 will be
+ * sent from (IPv4, any address, a kernel-chosen port) so the offer names
+ * that port. Without it the offer falls back to port 9 and the stream
+ * leaves from an ephemeral port no SRS behind NAT can expect. */
+static void reserve_stream2(recording_t *recording)
+{
+    struct sockaddr_in a = { 0 };
+    socklen_t alen = sizeof(a);
+    int fd;
+
+    if (!recording->separate || recording->stream2_fd >= 0) {
+        return;
+    }
+    if ((fd = socket(AF_INET, SOCK_DGRAM, 0)) < 0) {
+        return;
+    }
+    a.sin_family = AF_INET;
+    if (bind(fd, (struct sockaddr *)&a, sizeof(a)) != 0
+        || getsockname(fd, (struct sockaddr *)&a, &alen) != 0) {
+        close(fd);
+        return;
+    }
+    recording->stream2_fd = fd;
+    recording->stream2_port = ntohs(a.sin_port);
 }
 
 /* add_extra_headers: the headers the start asked for, on the INVITE and,
@@ -225,6 +257,7 @@ switch_status_t siprec_invite_send(
      * <stream><label>N</label> binds to them. gen_local_sdp appends this
      * verbatim inside the audio m= block of every offer it builds; in
      * separate-streams mode it also opens the second stream. */
+    reserve_stream2(recording);
     if (siprec_invite_append_sdp(recording, "sendonly", append, sizeof(append))
         != SWITCH_STATUS_SUCCESS) {
         switch_event_destroy(&ovars);

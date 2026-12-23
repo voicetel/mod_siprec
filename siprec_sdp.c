@@ -106,7 +106,7 @@ int siprec_sdp_parse_remote_streams(
 }
 
 int siprec_sdp_separate_append(char *buf, size_t len, const char *direction,
-    const char *label1, const char *label2)
+    const char *label1, const char *label2, unsigned port)
 {
     if (!buf || len == 0 || !direction || !label1 || !label2
         || (strcmp(direction, "sendonly") && strcmp(direction, "inactive"))) {
@@ -115,11 +115,11 @@ int siprec_sdp_separate_append(char *buf, size_t len, const char *direction,
     return snprintf(buf, len,
         "a=label:%s\r\n"
         "a=%s\r\n"
-        "m=audio 9 RTP/AVP 0 8\r\n"
+        "m=audio %u RTP/AVP 0 8\r\n"
         "a=rtpmap:0 PCMU/8000\r\n"
         "a=rtpmap:8 PCMA/8000\r\n"
         "a=label:%s",
-        label1, direction, label2);
+        label1, direction, port > 0 && port < 65536 ? port : 9u, label2);
 }
 
 int siprec_sdp_addr_kind(const char *ip)
