@@ -171,7 +171,7 @@ def rtp_loop(sock, stream):
     sock.settimeout(0.2)
     while not done.is_set():
         try:
-            data, _ = sock.recvfrom(4096)
+            data, src = sock.recvfrom(4096)
         except socket.timeout:
             continue
         if len(data) < 12:
@@ -179,7 +179,7 @@ def rtp_loop(sock, stream):
         b0, b1, seq, ts, ssrc = struct.unpack("!BBHII", data[:12])
         with lock:
             rtp_log.append([now(), seq, ts, (b1 >> 7) & 1, b1 & 0x7F, ssrc, len(data) - 12,
-                            data[12:].hex(), stream])
+                            data[12:].hex(), stream, src[1]])
 
 
 def stop(*_):

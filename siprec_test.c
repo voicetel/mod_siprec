@@ -796,26 +796,33 @@ static void test_header_next(void) {
 
 static void test_sdp_separate_append(void) {
     char buf[256];
-    int n = siprec_sdp_separate_append(buf, sizeof(buf), "sendonly", "1", "2");
+    int n = siprec_sdp_separate_append(buf, sizeof(buf), "sendonly", "1", "2", 0);
     check_int(n > 0 && (size_t)n < sizeof(buf), 1, "sep-append:fits");
     check_str(buf,
         "a=label:1\r\na=sendonly\r\n"
         "m=audio 9 RTP/AVP 0 8\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:8 PCMA/8000\r\n"
         "a=label:2",
         "sep-append:sendonly text");
-    n = siprec_sdp_separate_append(buf, sizeof(buf), "inactive", "1", "2");
+    n = siprec_sdp_separate_append(buf, sizeof(buf), "inactive", "1", "2", 0);
     check_int(n > 0 && (size_t)n < sizeof(buf), 1, "sep-append:inactive fits");
     check_contains(buf, "a=label:1\r\na=inactive\r\nm=audio", "sep-append:inactive closes stream 1");
-    check_int(siprec_sdp_separate_append(buf, sizeof(buf), "sendrecv", "1", "2"), -1, "sep-append:reject sendrecv");
-    check_int(siprec_sdp_separate_append(buf, sizeof(buf), NULL, "1", "2"), -1, "sep-append:reject NULL direction");
-    check_int(siprec_sdp_separate_append(NULL, 10, "sendonly", "1", "2"), -1, "sep-append:reject NULL buf");
-    n = siprec_sdp_separate_append(buf, sizeof(buf), "sendonly", "inbound", "outbound");
+    check_int(siprec_sdp_separate_append(buf, sizeof(buf), "sendrecv", "1", "2", 0), -1, "sep-append:reject sendrecv");
+    check_int(siprec_sdp_separate_append(buf, sizeof(buf), NULL, "1", "2", 0), -1, "sep-append:reject NULL direction");
+    check_int(siprec_sdp_separate_append(NULL, 10, "sendonly", "1", "2", 0), -1, "sep-append:reject NULL buf");
+    n = siprec_sdp_separate_append(buf, sizeof(buf), "sendonly", "inbound", "outbound", 0);
     check_int(n > 0 && (size_t)n < sizeof(buf), 1, "sep-append:named labels fit");
     check_contains(buf, "a=label:inbound\r\na=sendonly\r\nm=audio", "sep-append:first named label");
     check_contains(buf, "a=label:outbound", "sep-append:second named label");
-    check_int(siprec_sdp_separate_append(buf, sizeof(buf), "sendonly", NULL, "2"), -1, "sep-append:reject NULL label");
-    check_int(siprec_sdp_separate_append(buf, 0, "sendonly", "1", "2"), -1, "sep-append:reject zero len");
-    check_int(siprec_sdp_separate_append(buf, 8, "sendonly", "1", "2") >= 8, 1, "sep-append:reports truncation");
+    check_int(siprec_sdp_separate_append(buf, sizeof(buf), "sendonly", NULL, "2", 0), -1, "sep-append:reject NULL label");
+    check_int(siprec_sdp_separate_append(buf, 0, "sendonly", "1", "2", 0), -1, "sep-append:reject zero len");
+    check_int(siprec_sdp_separate_append(buf, 8, "sendonly", "1", "2", 0) >= 8, 1, "sep-append:reports truncation");
+    /* #796: stream 2 names the port its RTP is sent from; 0 or out of
+     * range keeps the placeholder 9. */
+    n = siprec_sdp_separate_append(buf, sizeof(buf), "sendonly", "inbound", "outbound", 30118);
+    check_int(n > 0 && (size_t)n < sizeof(buf), 1, "sep-append:port fits");
+    check_contains(buf, "a=sendonly\r\nm=audio 30118 RTP/AVP 0 8\r\n", "sep-append:real port on stream 2");
+    siprec_sdp_separate_append(buf, sizeof(buf), "sendonly", "1", "2", 70000);
+    check_contains(buf, "m=audio 9 RTP/AVP 0 8", "sep-append:out-of-range port falls back to 9");
 }
 
 static void test_sdp_addr_kind(void) {

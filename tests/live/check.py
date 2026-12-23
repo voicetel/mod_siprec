@@ -159,6 +159,14 @@ if mode == "separate":
 
     pause_t, resume_t = invites[1]["t"], invites[2]["t"]
     per = {i: [p_ for p_ in rtp if p_[8] == i] for i in (0, 1)}
+    # #796: each stream leaves from the port its m= line offered (symmetric
+    # RTP), so an SRS behind NAT receives it; stream 2 is not on port 9.
+    offered = [int(re.match(r"m=audio (\d+)", sec).group(1)) for sec in audio_sections(invites[0]["body"])[:2]]
+    check(len(offered) == 2 and offered[1] != 9, "stream 2 offers a real port, not 9", str(offered))
+    for i in (0, 1):
+        srcs = sorted({p_[9] for p_ in per[i] if len(p_) > 9})
+        check(len(offered) == 2 and srcs == [offered[i]], f"stream {i + 1} is sent from its offered port",
+              f"sent from {srcs}, offered {offered[i] if len(offered) > i else None}")
     for i in (0, 1):
         st = per[i]
         check(len(st) > 100, f"stream {i + 1} received RTP", f"{len(st)}")

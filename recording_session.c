@@ -32,6 +32,7 @@
 #include <switch.h>
 
 #include <time.h>
+#include <unistd.h>
 
 #include "mod_siprec.h"
 #include "recording_session.h"
@@ -221,6 +222,10 @@ static void teardown_recording(recording_t *recording)
 {
 	siprec_media_detach(recording);
 	siprec_invite_send_bye(recording);
+	if (recording->stream2_fd >= 0) {
+		close(recording->stream2_fd);
+		recording->stream2_fd = -1;
+	}
 	switch_core_destroy_memory_pool(&recording->pool);
 }
 
@@ -573,6 +578,7 @@ static switch_status_t start_recording_session_inner(switch_core_session_t *sess
 	}
 
 	recording = (recording_t *) switch_core_alloc(recording_pool, sizeof(*recording));
+	recording->stream2_fd = -1;
 	recording->pool = recording_pool;
 	recording_key = siprec_recording_key(recording_server_name, uuid);
 	recording->key = switch_core_strdup(recording->pool, recording_key);

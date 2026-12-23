@@ -143,6 +143,13 @@ struct recording {
 	const char *label1;
 	const char *label2;
 
+	/* Separate mode: the socket stream 2 is sent from, bound before the
+	 * offer so the offer can name its port (symmetric RTP, as Twilio's
+	 * offer does). -1 / 0 until reserved; media attach takes the socket
+	 * over, teardown closes it otherwise. */
+	int stream2_fd;
+	unsigned stream2_port;
+
 	/* Extra headers for the INVITE and the BYE (siprec_header_next). */
 	const char *headers;
 

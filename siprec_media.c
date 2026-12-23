@@ -370,6 +370,59 @@ static uint32_t random_u32(void)
          | ((uint32_t)b[2] << 8) | (uint32_t)b[3];
 }
 
+/* socket_family: the address family a socket is bound in, or -1. */
+static int socket_family(int fd)
+{
+    struct sockaddr_storage a;
+    socklen_t alen = sizeof(a);
+
+    if (getsockname(fd, (struct sockaddr *)&a, &alen) != 0) {
+        return -1;
+    }
+    return a.ss_family;
+}
+
+/* stream_socket: the socket stream i is sent from. Each stream leaves
+ * from the port its m= line offered (symmetric RTP, RFC 4961), as
+ * Twilio's do, so an SRS behind NAT that opens its mapping toward the
+ * offered address and port receives it (#796):
+ *   stream 0 - a duplicate of the recording leg's own RTP socket, whose
+ *              port mod_sofia put in the first m= line;
+ *   stream 1 - the socket reserve_stream2 bound for the second m= line.
+ * Either falls back to a new unbound socket when it is not there or is
+ * of another family than the SRS answered in. */
+static int stream_socket(recording_t *recording, siprec_invite_ctx_t *ictx, size_t i, int family)
+{
+    int fd = -1;
+
+    if (i == 0 && ictx && *ictx->recording_uuid) {
+        switch_core_session_t *leg = switch_core_session_locate(ictx->recording_uuid);
+
+        if (leg) {
+            switch_rtp_t *rtp = switch_core_media_get_rtp_session(leg, SWITCH_MEDIA_TYPE_AUDIO);
+            switch_socket_t *sock = rtp ? switch_rtp_get_rtp_socket(rtp) : NULL;
+            switch_os_socket_t os = -1;
+
+            if (sock && switch_os_sock_get(&os, sock) == SWITCH_STATUS_SUCCESS
+                && os >= 0 && socket_family(os) == family) {
+                fd = dup(os);
+            }
+            switch_core_session_rwunlock(leg);
+        }
+    } else if (i == 1 && recording->stream2_fd >= 0) {
+        if (socket_family(recording->stream2_fd) == family) {
+            fd = recording->stream2_fd;
+        } else {
+            close(recording->stream2_fd);
+        }
+        recording->stream2_fd = -1;
+    }
+    if (fd >= 0) {
+        return fd;
+    }
+    return socket(family, SOCK_DGRAM, 0);
+}
+
 /* ──────────────────────────────────────────────────────────── *
  * Public API                                                  *
  * ──────────────────────────────────────────────────────────── */
@@ -481,8 +534,8 @@ switch_status_t siprec_media_attach(recording_t *recording)
             mctx->streams[i].dst_len = sizeof(*s4);
         }
 
-        mctx->streams[i].fd =
-            socket(kind == SIPREC_ADDR_IPV6 ? AF_INET6 : AF_INET, SOCK_DGRAM, 0);
+        mctx->streams[i].fd = stream_socket(recording, ictx, i,
+            kind == SIPREC_ADDR_IPV6 ? AF_INET6 : AF_INET);
         if (mctx->streams[i].fd < 0) {
             for (size_t j = 0; j < i; j++) {
                 if (mctx->streams[j].fd >= 0) close(mctx->streams[j].fd);
