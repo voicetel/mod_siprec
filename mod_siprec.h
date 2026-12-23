@@ -150,6 +150,13 @@ struct recording {
 	int stream2_fd;
 	unsigned stream2_port;
 
+	/* Twilio-shaped start (a participants' host was given): our BYE carries
+	 * partial metadata for this session and these participants, as
+	 * Twilio's does (#771). NULL session id = no BYE metadata. */
+	const char *bye_session_id;
+	const char *bye_participant_ids[2];
+	size_t bye_participant_count;
+
 	/* Extra headers for the INVITE and the BYE (siprec_header_next). */
 	const char *headers;
 

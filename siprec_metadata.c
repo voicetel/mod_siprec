@@ -205,6 +205,43 @@ static void append_extension_params(sb_t *sb, const char *params) {
     sb_appendf(sb, "    </ExtensionParameters>\r\n");
 }
 
+char *siprec_metadata_build_bye(const char *session_id, const char *const *participant_ids,
+    size_t participant_count, const char *time_utc) {
+    sb_t sb;
+
+    if (!session_id || !*session_id || !time_utc || !*time_utc
+        || (participant_count && !participant_ids)) {
+        return NULL;
+    }
+    for (size_t i = 0; i < participant_count; i++) {
+        if (!participant_ids[i] || !*participant_ids[i]) {
+            return NULL;
+        }
+    }
+
+    sb_init(&sb);
+    sb_appendf(&sb,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n"
+        "<recording xmlns=\"urn:ietf:params:xml:ns:recording:1\">\r\n"
+        "  <datamode>partial</datamode>\r\n"
+        "  <session session_id=\"");
+    xml_escape_into(&sb, session_id);
+    sb_appendf(&sb, "\">\r\n    <stop-time>");
+    xml_escape_into(&sb, time_utc);
+    sb_appendf(&sb, "</stop-time>\r\n  </session>\r\n");
+    for (size_t i = 0; i < participant_count; i++) {
+        sb_appendf(&sb, "  <participantsessionassoc participant_id=\"");
+        xml_escape_into(&sb, participant_ids[i]);
+        sb_appendf(&sb, "\" session_id=\"");
+        xml_escape_into(&sb, session_id);
+        sb_appendf(&sb, "\">\r\n    <disassociate-time>");
+        xml_escape_into(&sb, time_utc);
+        sb_appendf(&sb, "</disassociate-time>\r\n  </participantsessionassoc>\r\n");
+    }
+    sb_appendf(&sb, "</recording>\r\n");
+    return sb_take(&sb);
+}
+
 char *siprec_metadata_build(const siprec_metadata_options_t *opts) {
     sb_t sb;
     const char *dm_str;
